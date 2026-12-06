@@ -17,28 +17,57 @@ app.add_middleware(
 )
 
 API_SECRET = os.getenv("API_SECRET", "change_this_secret")
+COOKIE_FILE_PATH = "/tmp/cookies.txt"
+
+
+def sync_cookies_file():
+    cookies_data = os.getenv("YOUTUBE_COOKIES", "").strip()
+    if cookies_data:
+        with open(COOKIE_FILE_PATH, "w", encoding="utf-8") as f:
+            f.write(cookies_data + "\n")
+        return COOKIE_FILE_PATH
+    if os.path.exists("cookies.txt"):
+        return "cookies.txt"
+    return None
+
+
+def get_base_ydl_opts():
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+    }
+    cookie_path = sync_cookies_file()
+    if cookie_path:
+        opts["cookiefile"] = cookie_path
+    return opts
+
 
 class VideoRequest(BaseModel):
     url: str
+
 
 def verify_secret(secret: str | None):
     if secret != API_SECRET:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
+
 @app.get("/")
 def health():
-    return {"status": "ok"}
+    cookie_active = bool(sync_cookies_file())
+    return {"status": "ok", "cookies_loaded": cookie_active}
+
 
 @app.post("/info")
 def get_info(req: VideoRequest, x_api_secret: str | None = Header(default=None)):
     verify_secret(x_api_secret)
-    ydl_opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
+    ydl_opts = get_base_ydl_opts()
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(req.url, download=False)
             heights = sorted(
                 {f.get("height") for f in info.get("formats", []) if f.get("height") and f.get("vcodec") != "none"},
-                reverse=True
+                reverse=True,
             )
             qualities = [{"id": f"{h}p", "label": f"MP4 {h}p"} for h in heights if h in (2160, 1440, 1080, 720, 480, 360)]
             if not qualities:
@@ -49,24 +78,26 @@ def get_info(req: VideoRequest, x_api_secret: str | None = Header(default=None))
                 "title": info.get("title", "Video"),
                 "thumbnail": info.get("thumbnail", ""),
                 "duration": info.get("duration_string", ""),
-                "qualities": qualities
+                "qualities": qualities,
             }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @app.get("/download")
 def download_video(
     background_tasks: BackgroundTasks,
     url: str = Query(...),
     quality: str = Query("best"),
-    secret: str = Query(...)
+    secret: str = Query(...),
 ):
     verify_secret(secret)
     job_dir = f"/tmp/{uuid.uuid4()}"
     os.makedirs(job_dir, exist_ok=True)
 
     out_tmpl = f"{job_dir}/%(title).60s.%(ext)s"
-    ydl_opts = {"outtmpl": out_tmpl, "quiet": True, "noplaylist": True}
+    ydl_opts = get_base_ydl_opts()
+    ydl_opts["outtmpl"] = out_tmpl
 
     if quality == "mp3":
         ydl_opts.update({
