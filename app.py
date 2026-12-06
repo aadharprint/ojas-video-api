@@ -22,12 +22,10 @@ COOKIE_FILE_PATH = "/tmp/cookies.txt"
 
 
 def sync_cookies_file():
-    # 1. Render Secret File (/etc/secrets/cookies.txt) -> Copy to writable /tmp/cookies.txt
     if os.path.exists("/etc/secrets/cookies.txt"):
         shutil.copyfile("/etc/secrets/cookies.txt", COOKIE_FILE_PATH)
         return COOKIE_FILE_PATH
 
-    # 2. Base64-encoded cookies in env var
     b64_data = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
     if b64_data:
         try:
@@ -38,7 +36,6 @@ def sync_cookies_file():
         except Exception:
             pass
 
-    # 3. Plain text cookies in env var (handle escaped \n if present)
     cookies_data = os.getenv("YOUTUBE_COOKIES", "").strip()
     if cookies_data:
         if "\\n" in cookies_data and "\n" not in cookies_data:
@@ -47,7 +44,6 @@ def sync_cookies_file():
             f.write(cookies_data + "\n")
         return COOKIE_FILE_PATH
 
-    # 4. Local cookies.txt -> Copy to writable /tmp/cookies.txt
     if os.path.exists("cookies.txt"):
         shutil.copyfile("cookies.txt", COOKIE_FILE_PATH)
         return COOKIE_FILE_PATH
@@ -60,6 +56,7 @@ def get_base_ydl_opts():
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "remote_components": ["ejs:github"],
     }
     cookie_path = sync_cookies_file()
     if cookie_path:
@@ -87,6 +84,7 @@ def health():
         "status": "ok",
         "cookies_loaded": bool(cookie_path),
         "cookie_entries": line_count,
+        "yt_dlp_version": yt_dlp.version.__version__,
     }
 
 
