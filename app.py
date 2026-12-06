@@ -1,6 +1,7 @@
 import os
 import uuid
 import shutil
+import base64
 from fastapi import FastAPI, HTTPException, Header, Query, BackgroundTasks
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,13 +22,34 @@ COOKIE_FILE_PATH = "/tmp/cookies.txt"
 
 
 def sync_cookies_file():
+    # 1. Render Secret File (/etc/secrets/cookies.txt) -> Best & cleanest for multiline cookies
+    if os.path.exists("/etc/secrets/cookies.txt"):
+        return "/etc/secrets/cookies.txt"
+
+    # 2. Base64-encoded cookies in env var
+    b64_data = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
+    if b64_data:
+        try:
+            decoded = base64.b64decode(b64_data).decode("utf-8")
+            with open(COOKIE_FILE_PATH, "w", encoding="utf-8") as f:
+                f.write(decoded.strip() + "\n")
+            return COOKIE_FILE_PATH
+        except Exception:
+            pass
+
+    # 3. Plain text cookies in env var (handle escaped \n if present)
     cookies_data = os.getenv("YOUTUBE_COOKIES", "").strip()
     if cookies_data:
+        if "\\n" in cookies_data and "\n" not in cookies_data:
+            cookies_data = cookies_data.replace("\\n", "\n")
         with open(COOKIE_FILE_PATH, "w", encoding="utf-8") as f:
             f.write(cookies_data + "\n")
         return COOKIE_FILE_PATH
+
+    # 4. Local cookies.txt
     if os.path.exists("cookies.txt"):
         return "cookies.txt"
+
     return None
 
 
@@ -54,8 +76,16 @@ def verify_secret(secret: str | None):
 
 @app.get("/")
 def health():
-    cookie_active = bool(sync_cookies_file())
-    return {"status": "ok", "cookies_loaded": cookie_active}
+    cookie_path = sync_cookies_file()
+    line_count = 0
+    if cookie_path and os.path.exists(cookie_path):
+        with open(cookie_path, "r", encoding="utf-8", errors="ignore") as f:
+            line_count = sum(1 for line in f if line.strip() and not line.startswith("#"))
+    return {
+        "status": "ok",
+        "cookies_loaded": bool(cookie_path),
+        "cookie_entries": line_count,
+    }
 
 
 @app.post("/info")
