@@ -22,9 +22,10 @@ COOKIE_FILE_PATH = "/tmp/cookies.txt"
 
 
 def sync_cookies_file():
-    # 1. Render Secret File (/etc/secrets/cookies.txt) -> Best & cleanest for multiline cookies
+    # 1. Render Secret File (/etc/secrets/cookies.txt) -> Copy to writable /tmp/cookies.txt
     if os.path.exists("/etc/secrets/cookies.txt"):
-        return "/etc/secrets/cookies.txt"
+        shutil.copyfile("/etc/secrets/cookies.txt", COOKIE_FILE_PATH)
+        return COOKIE_FILE_PATH
 
     # 2. Base64-encoded cookies in env var
     b64_data = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
@@ -46,9 +47,10 @@ def sync_cookies_file():
             f.write(cookies_data + "\n")
         return COOKIE_FILE_PATH
 
-    # 4. Local cookies.txt
+    # 4. Local cookies.txt -> Copy to writable /tmp/cookies.txt
     if os.path.exists("cookies.txt"):
-        return "cookies.txt"
+        shutil.copyfile("cookies.txt", COOKIE_FILE_PATH)
+        return COOKIE_FILE_PATH
 
     return None
 
